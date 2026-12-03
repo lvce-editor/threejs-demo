@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+/* eslint-disable sonarjs/assertions-in-test-cases -- The standalone Playwright script is the test entry point, including its assertion helpers. */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -190,10 +191,12 @@ const expectMatcapShading = async (canvas: Locator): Promise<void> => {
     const red = bitmap.data[offset]
     const green = bitmap.data[offset + 1]
     const blue = bitmap.data[offset + 2]
-    if (blue > red * 1.3 && blue > green * 1.05 && Math.max(red, green, blue) > 80) {
-      shadedPixels++
-      if (Math.max(red, green, blue) > 180) highlightedPixels++
+    if (!(blue > red * 1.3 && blue > green * 1.05 && Math.max(red, green, blue) > 80)) {
+      continue
     }
+
+    shadedPixels++
+    if (Math.max(red, green, blue) > 180) highlightedPixels++
   }
   expect(shadedPixels).toBeGreaterThan(100)
   expect(highlightedPixels).toBeGreaterThan(5)
@@ -298,10 +301,6 @@ const rendererCommand = async (page: Page, command: string, args: unknown[] = []
 
 const diagnostics = async (page: Page): Promise<string> => JSON.stringify(await rendererCommand(page, 'GetActiveEditor.getDiagnostics'))
 
-const navigationErrors = (errors: readonly string[]): string[] => {
-  return errors.filter((error) => error.includes('Cannot navigate to child: child not found at index'))
-}
-
 const indexHtml = await readFile(join(staticRoot, 'index.html'), 'utf8')
 expect(indexHtml).not.toMatch(/<link\b[^>]*\brel=["']preload["']/i)
 const workspaceFiles = JSON.parse(await readFile(join(import.meta.dirname, '..', 'extension', 'dist', 'workspace.json'), 'utf8'))
@@ -329,6 +328,7 @@ const browser = await browserType.launch({
   ...(process.env.CI && browserType === firefox && { firefoxUserPrefs: { 'webgl.force-enabled': true } }),
 })
 const errors: string[] = [`browser ${browserType.name()} latency ${responseDelay}ms`]
+const navigationErrors = (): string[] => errors.filter((error) => error.includes('Cannot navigate to child: child not found at index'))
 browserState = (): unknown => ({
   errors,
   pages: browser.contexts().flatMap((context) =>
@@ -491,14 +491,15 @@ try {
     await expect(previewCloseButtons).toHaveCount(2)
     await expect(page).toHaveTitle('Three.js-Demo')
     await expectColor(previewCanvas, [50, 184, 255, 255])
+    const newPreviewCloseButton = previewCloseButtons.nth(1)
     // eslint-disable-next-line e2e/no-direct-click -- exercises the native preview-tab disposal handler
-    await previewCloseButtons.last().click()
+    await newPreviewCloseButton.click()
     await expect(previewCloseButtons).toHaveCount(1)
     await expectColor(previewCanvas, [50, 184, 255, 255])
   }
   const originalSource = await readFile(join(import.meta.dirname, '../../src/main.ts'), 'utf8')
   const source = originalSource.replace('const matcapCycleInterval = 7000', 'const matcapCycleInterval = 1000000000')
-  expect(navigationErrors(errors)).toEqual([])
+  expect(navigationErrors()).toEqual([])
   const resourceCounts = async (): Promise<{ contexts: number; timers: number }> => {
     const workers = page.workers().filter((worker) => worker.url().includes('/preview-sandbox-worker/'))
     const counts = await Promise.all(
@@ -563,7 +564,8 @@ try {
   await expectColor(previewCanvas, [0, 0, 255, 255])
 
   await replaceSource(page, `${stableColorSource}\nconst =\n`)
-  await expect(page.getByText(/Build failed:/).first()).toBeVisible()
+  const buildFailureNotification = page.getByText(/Build failed:/).nth(0)
+  await expect(buildFailureNotification).toBeVisible()
   await expectColor(previewCanvas, [0, 0, 255, 255])
   await replaceSource(page, source)
   await expectColor(previewCanvas, [50, 184, 255, 255], 30_000)
@@ -598,7 +600,7 @@ try {
   expect(errors.filter((error) => error.includes('Failed to hash ESLint files in one batch'))).toEqual([])
   expect(errors.filter((error) => /(?:undefined.*send|send.*undefined)/.test(error))).toEqual([])
   await expect(errorView).toHaveCount(0)
-  expect(navigationErrors(errors)).toEqual([])
+  expect(navigationErrors()).toEqual([])
   for (let iteration = 0; iteration < 2; iteration++) {
     await page.evaluate(() => {
       const settings = JSON.parse(globalThis.localStorage.getItem('settings') || '{}')
@@ -620,7 +622,7 @@ try {
     await expectColor(previewCanvas, [255, 0, 0, 255], 15_000)
     process.stdout.write(`first edit after reload ${Date.now() - firstEditStartedAt}ms\n`)
     await expect.poll(() => diagnostics(page), { timeout: 30_000 }).toBe('[]')
-    expect(navigationErrors(errors)).toEqual([])
+    expect(navigationErrors()).toEqual([])
   }
   markPhase('preview pointer interactions')
   const stableSource = source.replace('text.rotation.y += 0.003', 'text.rotation.y += 0').replace('#32b8ff', '#ffff00')
@@ -678,7 +680,7 @@ try {
   await rendererCommand(page, 'GetActiveEditor.setSelections', [completionSelection])
   await expect.poll(() => rendererCommand(page, 'GetActiveEditor.getSelections')).toEqual(completionSelection)
   await page.keyboard.press('Control+Space')
-  const completionItem = page.locator('.EditorCompletionItem').filter({ hasText: 'autoClear' }).first()
+  const completionItem = page.locator('.EditorCompletionItem').filter({ hasText: 'autoClear' }).nth(0)
   await expect(completionItem).toBeVisible({ timeout: 30_000 })
   expect(page.workers().filter((worker) => worker.url().endsWith('/typescriptWorkerMain.js'))).toHaveLength(1)
   await page.keyboard.press('Escape')
@@ -734,12 +736,12 @@ try {
   markPhase('sidebar icons')
   const sidebar = page.locator('.SideBar')
   const sidebarIcons = sidebar.locator('.FileIcon')
-  const assertSidebarIcons = async (iconCount = 8): Promise<void> => {
+  const assertSidebarIcons = async (): Promise<void> => {
     await expect(sidebar).toBeVisible()
     await expect(page.getByRole('treeitem', { name: 'dist' })).toBeVisible()
     await expect(page.getByRole('treeitem', { name: 'node_modules' })).toBeVisible()
     await expect(page.getByRole('treeitem', { name: 'src' })).toBeVisible()
-    await expect(sidebarIcons).toHaveCount(iconCount)
+    await expect(sidebarIcons).toHaveCount(8)
     await expect
       .poll(() =>
         sidebarIcons.evaluateAll((icons) => icons.every((icon) => icon instanceof HTMLImageElement && icon.complete && icon.naturalWidth > 0)),

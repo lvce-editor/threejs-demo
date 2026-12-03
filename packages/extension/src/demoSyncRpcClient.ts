@@ -36,7 +36,7 @@ export const createDemoFileClient = async (files: Readonly<Record<string, string
     invokeSync(method: string, ...params: readonly unknown[]): unknown {
       if (method === 'SyncApi.getWorkspaceUri') return workspaceUri
       if (method === 'FileCache.getHashes') {
-        if (!Array.isArray(params[0])) throw new Error('Expected file URI list')
+        if (!Array.isArray(params[0])) throw new TypeError('Expected file URI list')
         return params[0].map((uri: unknown) => hashes.get(toPath(uri) || '') || null)
       }
       const path = toPath(params[0])

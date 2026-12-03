@@ -107,10 +107,11 @@ export const createCompilerRuntime = (): ((readSource: ReadSource) => Promise<st
   return Object.assign(compile, {
     dispose: async (): Promise<void> => {
       disposed = true
-      if (context) {
-        const activeContext = await context
-        await activeContext.dispose()
+      if (!context) {
+        return
       }
+      const activeContext = await context
+      await activeContext.dispose()
     },
   })
 }

@@ -38,7 +38,7 @@ export const verifyFirefoxCompilerWarnings = async (url: string): Promise<void> 
     const workspace = await workspaceResponse.json()
     const sources = ['/node_modules/typescript-eslint/index.cjs', '/node_modules/typescript/lib/typescript.js'].map((path) => {
       const source = workspace[path]
-      if (typeof source !== 'string') throw new Error(`Bundled compiler source is missing: ${path}`)
+      if (typeof source !== 'string') throw new TypeError(`Bundled compiler source is missing: ${path}`)
       return source
     })
     // Parse on a blank page: the product compiles this source in a worker with
@@ -60,6 +60,7 @@ export const verifyFirefoxCompilerWarnings = async (url: string): Promise<void> 
     }, compilerSource)
     expect(compilerResponses).toMatch(/^6\./)
     // Firefox delivers parser warnings asynchronously after compilation.
+    // eslint-disable-next-line sonarjs/no-fixed-wait-in-tests -- Observe the absence of parser warnings during the delivery window.
     await page.waitForTimeout(1000)
     expect(warnings).toEqual([])
   } finally {
