@@ -23,7 +23,9 @@ export const createRebuilder = ({ build, publish, reportError }: BuildDependenci
       try {
         await previous
       } catch {
-        /* A failed error notification must not prevent later builds. */
+        /*
+        A failed error notification must not prevent later builds.
+        */
       }
       await run()
     })()

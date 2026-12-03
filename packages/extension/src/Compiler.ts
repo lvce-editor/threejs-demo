@@ -31,10 +31,18 @@ export const createCompiler = (
       if (data.type === 'read-source') {
         const request = pending.get(data.compileId)
         if (!request) return
-        void request.readSource(data.path).then(
-          (source) => activeWorker.postMessage({ requestId: data.requestId, source, type: 'read-source-result' }),
-          (error: unknown) => activeWorker.postMessage({ error: String(error), requestId: data.requestId, type: 'read-source-result' }),
-        )
+        const sendSourceResult = async (read: Promise<string>): Promise<void> => {
+          const { requestId } = data
+          let result: CompilerWorkerRequest
+          try {
+            const source = await read
+            result = { requestId, source, type: 'read-source-result' }
+          } catch (error) {
+            result = { error: String(error), requestId, type: 'read-source-result' }
+          }
+          activeWorker.postMessage(result)
+        }
+        void sendSourceResult(request.readSource(data.path))
         return
       }
       const request = pending.get(data.requestId)
