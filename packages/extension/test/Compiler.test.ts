@@ -13,7 +13,7 @@ void test('the scene compiler keeps used Three.js exports and removes unused one
     platform: 'browser',
     write: false,
   })
-  const three = threeBuild.outputFiles?.[0]?.text
+  const three = threeBuild.outputFiles[0]?.text
   assert.ok(three)
   const source = "import { BoxGeometry, WebGLRenderer } from 'three'; console.log(BoxGeometry, WebGLRenderer)"
   const output = await compileScene(esbuild.build, three, async (path) => {

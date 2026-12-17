@@ -81,6 +81,7 @@ export const createCompilerRuntime = (): ((readSource: ReadSource) => Promise<st
     threeSource ||= loadThree()
     await initialized
     const three = await threeSource
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- dispose() can set disposed while the awaits above are pending
     if (disposed) throw new Error('Scene compiler is disposed')
     currentReadSource = readSource
     return compileScene(build, three, (path) => currentReadSource(path))

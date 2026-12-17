@@ -19,7 +19,7 @@ const state: {
   rebuild?: () => Promise<void>
   disposeCompiler?: () => Promise<void>
   changeSubscription?: { dispose: () => void }
-  workspaceReady?: Promise<void>
+  workspaceReady?: Promise<void> | undefined
 } = {
   initialized: false,
 }

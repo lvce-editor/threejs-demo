@@ -781,7 +781,7 @@ try {
   await mkdir(artifacts, { recursive: true })
   await writeFile(join(artifacts, 'failure-assertion.txt'), error instanceof Error ? error.stack || error.message : String(error))
   await writeFile(join(artifacts, 'failure-errors.json'), JSON.stringify(errors, null, 2))
-  const page = browser.contexts()[0]?.pages()[0]
+  const page = browser.contexts()[0]?.pages()[0] as Page | undefined
   if (page) {
     // Page evidence must survive independently of destroyed worker contexts.
     try {
