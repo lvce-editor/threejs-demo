@@ -15,6 +15,8 @@ const responseDelay = Number(process.env.THREEJS_DEMO_LATENCY_MS || 0)
 if (!Number.isSafeInteger(responseDelay) || responseDelay < 0) throw new Error('THREEJS_DEMO_LATENCY_MS must be a nonnegative integer')
 const pathPrefix = '/threejs-demo'
 const staticRoot = join(import.meta.dirname, '..', '..', '.tmp', 'static')
+// Preview cold starts after a reload (worker and WASM startup) can exceed the 5s default on slow CI runners.
+const PREVIEW_READY_TIMEOUT = 30_000
 // Keep evidence outside browser RPCs: a stuck evaluate/screenshot or close must
 // still fail before the CI job deadline and leave an uploadable phase record.
 const runLabel = `${process.env.THREEJS_DEMO_BROWSER || 'chromium'}-${responseDelay}ms`
@@ -202,27 +204,43 @@ const expectMatcapShading = async (canvas: Locator): Promise<void> => {
   expect(highlightedPixels).toBeGreaterThan(5)
 }
 
-const screenshotCanvas = async (canvas: Locator): Promise<Buffer | undefined> => {
+type CanvasScreenshotResult = { screenshot: Buffer } | { missing: 'no-bounds' | 'detached' }
+
+const screenshotCanvas = async (canvas: Locator): Promise<CanvasScreenshotResult> => {
   try {
     const bounds = await canvas.boundingBox()
-    if (!bounds) return undefined
-    return await canvas.page().screenshot({ clip: bounds })
+    if (!bounds) return { missing: 'no-bounds' }
+    return { screenshot: await canvas.page().screenshot({ clip: bounds }) }
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Element is not attached to the DOM')) return undefined
+    if (error instanceof Error && error.message.includes('Element is not attached to the DOM')) return { missing: 'detached' }
     throw error
   }
 }
 
 const waitForCanvasScreenshot = async (canvas: Locator): Promise<Buffer> => {
-  let screenshot: Buffer | undefined
-  await expect
-    .poll(async () => {
-      screenshot = await screenshotCanvas(canvas)
-      return Boolean(screenshot)
-    })
-    .toBe(true)
-  if (!screenshot) throw new Error('Preview canvas screenshot is unavailable')
-  return screenshot
+  const state: { screenshot?: Buffer; lastMissing?: 'no-bounds' | 'detached' } = {}
+  try {
+    await expect
+      .poll(
+        async () => {
+          const result = await screenshotCanvas(canvas)
+          if ('screenshot' in result) {
+            state.screenshot = result.screenshot
+          } else {
+            state.lastMissing = result.missing
+          }
+          return Boolean(state.screenshot)
+        },
+        { timeout: PREVIEW_READY_TIMEOUT },
+      )
+      .toBe(true)
+  } catch (error) {
+    // Report why the last poll failed so a timeout distinguishes a missing layout box from a detached canvas.
+    const reason = state.lastMissing === 'detached' ? 'canvas was detached from the DOM' : 'canvas had no bounding box'
+    throw new Error(`Preview canvas screenshot unavailable after ${PREVIEW_READY_TIMEOUT}ms: ${reason}`, { cause: error })
+  }
+  if (!state.screenshot) throw new Error('Preview canvas screenshot is unavailable')
+  return state.screenshot
 }
 
 const expectAnimation = async (canvas: Locator): Promise<void> => {
@@ -241,9 +259,9 @@ const expectImageChanged = async (canvas: Locator, before: Buffer): Promise<void
   const original = PNG.sync.read(before)
   await expect
     .poll(async () => {
-      const screenshot = await screenshotCanvas(canvas)
-      if (!screenshot) return 0
-      const current = PNG.sync.read(screenshot)
+      const result = await screenshotCanvas(canvas)
+      if (!('screenshot' in result)) return 0
+      const current = PNG.sync.read(result.screenshot)
       let changedPixels = 0
       for (let offset = 0; offset < original.data.length; offset += 4) {
         if (
@@ -611,8 +629,8 @@ try {
     await page.reload()
     await expect(sourceFirstLine).toBeVisible()
     expect(await rendererCommand(page, 'Preferences.get', ['application.useOnLoadJson'])).toBe(true)
-    await expect(previewCanvas).toBeVisible()
-    await expectColor(previewCanvas, [50, 184, 255, 255])
+    await expect(previewCanvas).toBeVisible({ timeout: PREVIEW_READY_TIMEOUT })
+    await expectColor(previewCanvas, [50, 184, 255, 255], PREVIEW_READY_TIMEOUT)
     markPhase('diagnostic edit')
     await replaceSource(page, `${source}\nexport const typeMismatch: number = "invalid"\n`, false)
     await expect.poll(() => diagnostics(page), { timeout: 30_000 }).toContain("Type 'string' is not assignable to type 'number'")
@@ -668,8 +686,8 @@ try {
   markPhase('reload main page')
   await page.reload()
   await expect(sourceFirstLine).toBeVisible()
-  await expect(previewCanvas).toBeVisible()
-  await expectColor(previewCanvas, [50, 184, 255, 255])
+  await expect(previewCanvas).toBeVisible({ timeout: PREVIEW_READY_TIMEOUT })
+  await expectColor(previewCanvas, [50, 184, 255, 255], PREVIEW_READY_TIMEOUT)
   await assertLeanStartup()
   markPhase('completion startup')
   // Request completions without editing the newly reloaded, verified document.
